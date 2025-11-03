@@ -22,3 +22,17 @@ $ conda activate RAG
 ```bash
 export PS1="\[\033[01;32m\]\u@\h:\w\n\[\033[00m\]\$"
 ```
+
+## Installation
+### Install the required packages
+
+```bash
+$ pip istall -r requirements.txt
+```
+
+### Setup the environment variables
+```bash
+$ cp .env.example .env
+``` 
+
+setup your environment variables like `env` file. Like `OPENAI_API_KEY` value. 
