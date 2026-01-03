@@ -48,6 +48,8 @@ class ProcessController (BaseController):
 
     def process_file_content (self, file_content: list, file_id:str,
                             chunk_size: int=100 , overlap_size: int=20):
+        # Splits text intelligently
+        # Preserves semantic boundaries better than naive splitting
         text_splitter=RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
             chunk_overlap=overlap_size,

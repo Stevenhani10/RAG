@@ -1,6 +1,6 @@
 # Purpose: Main file upload endpoint with full processing pipeline
 
-from fastapi import FastAPI, APIRouter,Depends,UploadFile, status
+from fastapi import FastAPI, APIRouter,Depends,UploadFile, status,Request
 from fastapi.responses import JSONResponse 
 import os
 from helpers.config import get_settings, Setting
@@ -9,6 +9,9 @@ import aiofiles
 from models import ResponseSignal 
 import logging
 from .schemes.data import ProcessRequest
+from models.ProjectModel import ProjectModel
+from models.ChunkModel import ChunkModel
+from models.db_schemes import DataChunk
 
 logger= logging.getLogger('uvicorn.error')
 
@@ -18,13 +21,20 @@ data_router=APIRouter(
     tags=["api_v1","data"],
 )
 # path/endpoint for this POST request.
+# POST /api/v1/data/upload/{project_id}
 @data_router.post("/upload/{project_id}")
+# Request is used to get the data from the uppper app itself 
 async def upload_data(
+                    request: Request,
                     project_id:str, 
                     file: UploadFile,
                     app_settings: Setting=Depends(get_settings)):
+    # we will obtain the project model to interact with the projects collection
+    project_model=await ProjectModel.create_instance(db_client=request.app.db_client)
+
+    project=await project_model.get_project_or_create_one(project_id=project_id)
         
-    # validate the file properties 
+    # validate the file properties through the dataconbtroller file 
     data_controller=DataController()
 
     is_valid,result=data_controller.validate_uploaded_file(file=file)
@@ -43,6 +53,8 @@ async def upload_data(
     )
     try:
         # write any file in the binary form 
+        # Streams the file
+        # Doesn’t load entire file into memory
         async with aiofiles.open(file_path,"wb") as f:
             while chunk := await file.read(app_settings.FILE_DEFAULT_CHUNK_SIZE):
                 await f.write(chunk)
@@ -60,17 +72,31 @@ async def upload_data(
             content={
                 "signal":ResponseSignal.FILE_UPLOAD_SUCCESS.value,
                 "file_id":file_id
+                # "project_id":str(project_id)
 
             } 
         )
 
     
 @data_router.post("/process/{project_id}")
-async def process_endpoint(project_id: str, process_request: ProcessRequest):
+# to return the processed file chunks
+async def process_endpoint(request: Request,project_id: str, process_request: ProcessRequest):
 
     file_id=process_request.file_id
     chunk_size=process_request.chunk_size
     overlap_size=process_request.overlap_size
+    do_reset=process_request.do_reset
+
+    # we will obtain the project model to interact with the projects collection
+    project_model=await ProjectModel.create_instance(
+
+            db_client=request.app.db_client
+        )
+
+    project=await project_model.get_project_or_create_one(project_id=project_id)
+
+
+
 
     process_controller=ProcessController(project_id=project_id)
 
@@ -91,4 +117,39 @@ async def process_endpoint(project_id: str, process_request: ProcessRequest):
                 "signal":ResponseSignal.PROCESSING_FAILED.value
             } 
         )
-    return file_chunks
+    file_chunks_records=[
+        DataChunk(
+                chunk_text= chunk.page_content,
+                chunk_metadata= chunk.metadata,
+                chunk_order= i+1,
+                # id not _id because we are using alias in the scheme
+                chunk_project_id= project.id
+        )
+        for i,chunk in enumerate(file_chunks)
+    ]
+
+
+
+    chunk_model=await ChunkModel.create_instance(
+            db_client=request.app.db_client
+    )
+    if do_reset==1:
+        # delete existing chunks for this project
+        _ = await chunk_model.delete_chunks_by_project_id(
+            project_id=project.id
+        )
+
+
+
+    no_records= await chunk_model.insert_many_chunks(
+        chunks=file_chunks_records,
+        batch_size=100
+    )
+    return JSONResponse(
+        content={
+            "signal": ResponseSignal.PROCESSING_SUCCESS.value,
+            "inserted_chunks": no_records
+        }
+    )
+
+

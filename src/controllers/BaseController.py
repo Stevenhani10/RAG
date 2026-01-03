@@ -14,9 +14,10 @@ import string
 class BaseController:
     
     def __init__(self):
-
+        # Loads all config values from .env
+        # Makes them available to all child controllers
         self.app_settings = get_settings()
-        
+        # No hard-coded paths
         self.base_dir = os.path.dirname( os.path.dirname(__file__) )
         self.files_dir = os.path.join(
             self.base_dir,

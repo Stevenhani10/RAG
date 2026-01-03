@@ -15,6 +15,7 @@ base_router=APIRouter(
 @base_router.get("/") 
 # we will use the depends app_settings is occured correctly
 # app_settings(1): Settings(2) means 1 is an object of 2 as DT
+# Depends is used for anything that is shared or reusable,
 async def welcome(app_settings: Setting=Depends(get_settings)):
     # app_settings=get_settings()
     app_name=app_settings.APP_NAME
